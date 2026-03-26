@@ -1,94 +1,100 @@
-export const DEFAULT_CHAT_MODEL = "moonshotai/kimi-k2-0905";
+// ── Default Model ─────────────────────────────────────────────────────────────
+// Using local LM Studio model by default
+export const DEFAULT_CHAT_MODEL = "lmstudio/qwen2.5-14b-instruct-q4_k_m";
 
+// ── Title Generation Model ────────────────────────────────────────────────────
+// Fast model for generating chat titles
 export const titleModel = {
-  id: "mistral/mistral-small",
-  name: "Mistral Small",
-  provider: "mistral",
-  description: "Fast model for title generation",
-  gatewayOrder: ["mistral"],
+  id: "lmstudio/qwen2.5-7b-instruct",
+  name: "Qwen2.5 7B Instruct",
+  provider: "lmstudio",
+  description: "Fast local model for title generation",
+  gatewayOrder: [],
 };
 
+// ── Model Capabilities ────────────────────────────────────────────────────────
 export type ModelCapabilities = {
   tools: boolean;
   vision: boolean;
   reasoning: boolean;
 };
 
+// ── Chat Models Configuration ─────────────────────────────────────────────────
 export type ChatModel = {
   id: string;
   name: string;
   provider: string;
   description: string;
-  gatewayOrder?: string[];
+  gatewayOrder?: string[]; // Not used for local models, kept for compatibility
   reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high";
 };
 
+/**
+ * Local LM Studio models
+ *
+ * To see available models, visit: http://192.168.0.12:1234/v1/models
+ * Or run: curl http://192.168.0.12:1234/v1/models
+ *
+ * Recommended models for LM Studio:
+ * - Qwen2.5-14B-Instruct (Q4_K_M quantization) - Primary crew model
+ * - Qwen2.5-7B-Instruct (Q4_K_M) - Fast fallback
+ * - Mistral-Nemo-12B - General purpose
+ */
 export const chatModels: ChatModel[] = [
   {
-    id: "deepseek/deepseek-v3.2",
-    name: "DeepSeek V3.2",
-    provider: "deepseek",
-    description: "Fast and capable model with tool use",
-    gatewayOrder: ["bedrock", "deepinfra"],
+    id: "lmstudio/qwen2.5-14b-instruct-q4_k_m",
+    name: "Qwen2.5 14B Instruct",
+    provider: "lmstudio",
+    description: "Primary local model — balanced performance and quality",
+    gatewayOrder: [],
   },
   {
-    id: "mistral/codestral",
-    name: "Codestral",
-    provider: "mistral",
-    description: "Code-focused model with tool use",
-    gatewayOrder: ["mistral"],
+    id: "lmstudio/qwen2.5-7b-instruct-q4_k_m",
+    name: "Qwen2.5 7B Instruct",
+    provider: "lmstudio",
+    description: "Fast fallback model for quick responses",
+    gatewayOrder: [],
   },
   {
-    id: "mistral/mistral-small",
-    name: "Mistral Small",
-    provider: "mistral",
-    description: "Fast vision model with tool use",
-    gatewayOrder: ["mistral"],
+    id: "lmstudio/mistral-nemo-12b-instruct",
+    name: "Mistral Nemo 12B",
+    provider: "lmstudio",
+    description: "General purpose model with good reasoning",
+    gatewayOrder: [],
   },
+  // Fallback to cloud models if LM Studio is unavailable
   {
     id: "moonshotai/kimi-k2-0905",
     name: "Kimi K2 0905",
     provider: "moonshotai",
-    description: "Fast model with tool use",
+    description: "Cloud fallback — requires AI Gateway",
     gatewayOrder: ["baseten", "fireworks"],
-  },
-  {
-    id: "moonshotai/kimi-k2.5",
-    name: "Kimi K2.5",
-    provider: "moonshotai",
-    description: "Moonshot AI flagship model",
-    gatewayOrder: ["fireworks", "bedrock"],
-  },
-  {
-    id: "openai/gpt-oss-20b",
-    name: "GPT OSS 20B",
-    provider: "openai",
-    description: "Compact reasoning model",
-    gatewayOrder: ["groq", "bedrock"],
-    reasoningEffort: "low",
-  },
-  {
-    id: "openai/gpt-oss-120b",
-    name: "GPT OSS 120B",
-    provider: "openai",
-    description: "Open-source 120B parameter model",
-    gatewayOrder: ["fireworks", "bedrock"],
-    reasoningEffort: "low",
-  },
-  {
-    id: "xai/grok-4.1-fast-non-reasoning",
-    name: "Grok 4.1 Fast",
-    provider: "xai",
-    description: "Fast non-reasoning model with tool use",
-    gatewayOrder: ["xai"],
   },
 ];
 
+/**
+ * Get capabilities for all models
+ * For local models, we assume full tool support
+ * For cloud models, we query the gateway
+ */
 export async function getCapabilities(): Promise<
   Record<string, ModelCapabilities>
 > {
   const results = await Promise.all(
     chatModels.map(async (model) => {
+      // Local LM Studio models — assume full capabilities
+      if (model.provider === "lmstudio") {
+        return [
+          model.id,
+          {
+            tools: true,
+            vision: false, // LM Studio vision depends on model
+            reasoning: true,
+          },
+        ];
+      }
+
+      // Cloud models — query gateway
       try {
         const res = await fetch(
           `https://ai-gateway.vercel.sh/v1/models/${model.id}/endpoints`,
@@ -127,8 +133,10 @@ export async function getCapabilities(): Promise<
   return Object.fromEntries(results);
 }
 
+// ── Demo Mode ─────────────────────────────────────────────────────────────────
 export const isDemo = process.env.IS_DEMO === "1";
 
+// ── Gateway Types (kept for cloud fallback) ───────────────────────────────────
 type GatewayModel = {
   id: string;
   name: string;
@@ -170,7 +178,14 @@ export async function getAllGatewayModels(): Promise<
   }
 }
 
+/**
+ * Get active models (filter out cloud models if LM Studio is configured)
+ */
 export function getActiveModels(): ChatModel[] {
+  // If LM Studio is configured, prioritize local models
+  if (process.env.LMSTUDIO_URL) {
+    return chatModels.filter((m) => m.provider === "lmstudio");
+  }
   return chatModels;
 }
 

@@ -1,66 +1,107 @@
 import { put } from "@vercel/blob";
 import { NextResponse } from "next/server";
-import { z } from "zod";
 
 import { auth } from "@/app/(auth)/auth";
-
-const FileSchema = z.object({
-  file: z
-    .instanceof(Blob)
-    .refine((file) => file.size <= 5 * 1024 * 1024, {
-      message: "File size should be less than 5MB",
-    })
-    .refine((file) => ["image/jpeg", "image/png"].includes(file.type), {
-      message: "File type should be JPEG or PNG",
-    }),
-});
+import { ingestDocument } from "@/lib/ai/providers";
 
 export async function POST(request: Request) {
-  const session = await auth();
+	const session = await auth();
 
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+	if (!session) {
+		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
 
-  if (request.body === null) {
-    return new Response("Request body is empty", { status: 400 });
-  }
+	if (request.body === null) {
+		return new Response("Request body is empty", { status: 400 });
+	}
 
-  try {
-    const formData = await request.formData();
-    const file = formData.get("file") as Blob;
+	try {
+		const formData = await request.formData();
+		const file = formData.get("file") as File;
+		const ingestIntoRag = formData.get("ingest") === "true";
+		const ragCollection =
+			(formData.get("collection") as string) || "switchboard_central";
 
-    if (!file) {
-      return NextResponse.json({ error: "No file uploaded" }, { status: 400 });
-    }
+		if (!file) {
+			return NextResponse.json({ error: "No file uploaded" }, { status: 400 });
+		}
 
-    const validatedFile = FileSchema.safeParse({ file });
+		// Validate file size
+		if (file.size > 10 * 1024 * 1024) {
+			return NextResponse.json(
+				{ error: "File size should be less than 10MB" },
+				{ status: 400 }
+			);
+		}
 
-    if (!validatedFile.success) {
-      const errorMessage = validatedFile.error.errors
-        .map((error) => error.message)
-        .join(", ");
+		// Validate file type
+		const allowedTypes = [
+			"image/jpeg",
+			"image/png",
+			"application/pdf",
+			"text/plain",
+			"text/markdown",
+		];
+		const allowedExtensions = [".pdf", ".txt", ".md", ".fountain"];
+		const hasValidType =
+			allowedTypes.some((type) => file.type.includes(type)) ||
+			allowedExtensions.some((ext) => file.name.toLowerCase().endsWith(ext));
 
-      return NextResponse.json({ error: errorMessage }, { status: 400 });
-    }
+		if (!hasValidType) {
+			return NextResponse.json(
+				{ error: "File type should be JPEG, PNG, PDF, TXT, MD, or Fountain" },
+				{ status: 400 }
+			);
+		}
 
-    const filename = (formData.get("file") as File).name;
-    const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const fileBuffer = await file.arrayBuffer();
+		const filename = file.name;
+		const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
+		const fileBuffer = await file.arrayBuffer();
 
-    try {
-      const data = await put(`${safeName}`, fileBuffer, {
-        access: "public",
-      });
+		// Upload to blob storage
+		try {
+			const data = await put(`${safeName}`, fileBuffer, {
+				access: "public",
+			});
 
-      return NextResponse.json(data);
-    } catch (_error) {
-      return NextResponse.json({ error: "Upload failed" }, { status: 500 });
-    }
-  } catch (_error) {
-    return NextResponse.json(
-      { error: "Failed to process request" },
-      { status: 500 }
-    );
-  }
+			// Optionally ingest into RAG knowledge base
+			if (ingestIntoRag) {
+				try {
+					const ragResult = await ingestDocument(file, ragCollection);
+
+					return NextResponse.json({
+						...data,
+						ragIngest: {
+							success: true,
+							collection: ragCollection,
+							documentId: ragResult.document_id || ragResult.id,
+							chunks: ragResult.chunks || 0,
+						},
+					});
+				} catch (ragError) {
+					console.error("RAG ingest failed:", ragError);
+					// Return blob upload success but note RAG failure
+					return NextResponse.json({
+						...data,
+						ragIngest: {
+							success: false,
+							error:
+								ragError instanceof Error
+									? ragError.message
+									: "RAG ingest failed",
+						},
+					});
+				}
+			}
+
+			return NextResponse.json(data);
+		} catch (_error) {
+			return NextResponse.json({ error: "Upload failed" }, { status: 500 });
+		}
+	} catch (_error) {
+		return NextResponse.json(
+			{ error: "Failed to process request" },
+			{ status: 500 }
+		);
+	}
 }

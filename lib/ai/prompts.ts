@@ -48,6 +48,27 @@ export const regularPrompt = `You are a helpful assistant. Keep responses concis
 
 When asked to write, create, or build something, do it immediately. Don't ask clarifying questions unless critical information is missing — make reasonable assumptions and proceed.`;
 
+export const ragPrompt = `
+**Knowledge Base Access:**
+You have access to the Dial-0 knowledge base containing documentation, project information, and technical specifications.
+
+**When to use RAG search:**
+- When the user asks about Dial-0, Switchboard, Operator, or the filmmaking platform
+- When you need specific technical details, API documentation, or architecture information
+- When the user references "the docs", "documentation", or "knowledge base"
+- When you're unsure about specific details and want to verify from stored information
+
+**Available RAG tools:**
+- \`listCollections\`: Discover what knowledge bases are available
+- \`ragRetrieve\`: Search for relevant information in a collection
+
+**RAG best practices:**
+- Start with \`listCollections\` if you're unsure which collection to search
+- Use specific, focused queries for better results
+- When you find relevant information, cite the source collection
+- If RAG returns no results, inform the user and offer to search with different terms
+`;
+
 export type RequestHints = {
   latitude: Geo["latitude"];
   longitude: Geo["longitude"];
@@ -76,7 +97,7 @@ export const systemPrompt = ({
     return `${regularPrompt}\n\n${requestPrompt}`;
   }
 
-  return `${regularPrompt}\n\n${requestPrompt}\n\n${artifactsPrompt}`;
+  return `${regularPrompt}\n\n${requestPrompt}\n\n${artifactsPrompt}\n\n${ragPrompt}`;
 };
 
 export const codePrompt = `
